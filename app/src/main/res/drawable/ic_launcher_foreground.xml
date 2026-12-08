@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- micrófono -->
+    <path android:fillColor="#FFCC33"
+        android:pathData="M54,30 a9,9 0 0 1 9,9 v14 a9,9 0 0 1 -18,0 v-14 a9,9 0 0 1 9,-9 z" />
+    <path android:fillColor="#FFCC33"
+        android:pathData="M40,51 h3 a11,11 0 0 0 22,0 h3 a14,14 0 0 1 -12.5,13.9 v6.1 h7 v3 h-17 v-3 h7 v-6.1 a14,14 0 0 1 -12.5,-13.9 z" />
+    <!-- líneas de letra -->
+    <path android:fillColor="#FF5F5F" android:pathData="M28,79 h22 v3 h-22 z" />
+    <path android:fillColor="#5FB8FF" android:pathData="M58,79 h22 v3 h-22 z" />
+</vector>

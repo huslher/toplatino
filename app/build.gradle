@@ -1,0 +1,29 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.hugolima.toplatino'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.hugolima.toplatino'
+        minSdk 26          // Android 8.0 o superior
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Firmado con la llave de depuración para que el APK se pueda instalar directamente.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

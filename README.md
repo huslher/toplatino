@@ -1,0 +1,37 @@
+# TopLatino
+
+Cancionero de Top Latino para tablet Android, con desplazamiento automático de la letra.
+
+## Qué hace
+- **95 canciones** del cancionero general, con colores por tipo de línea:
+  voz (blanco), **coro** (rojo), **pregón** (azul), **2ª voz** (rosa), **música/puentes** (verde) y subtítulos de los mix (dorado).
+- **Velocidad fija:** la letra baja sola a la velocidad que guardes para cada canción, con espera para la intro.
+- **Calibrar:** tocas MARCAR al empezar cada línea y la app guarda los tiempos reales, con las pausas y los puentes.
+  Después la letra sigue esos tiempos, y el tempo se ajusta en vivo con − / +.
+- **Sincronizar en vivo:** si la orquesta se adelanta o se atrasa, toca la línea que estás cantando y la letra se ajusta.
+- **Editar tiempos** línea por línea (±0.1 s, ±0.5 s, mover todo, recalibrar desde una línea).
+- **Editor de letra:** agrega canciones nuevas y marca coros, pregones, etc. con botones.
+- **Repertorios:** arma la lista de cada presentación y pasa de una canción a la siguiente.
+- **Modo ensayo:** vincula el MP3 de la grabación y la letra sigue el audio, como karaoke.
+- **Respaldo:** guarda y restaura todo (canciones, tiempos y repertorios) en un archivo.
+
+## Marcado de la letra
+```
+Línea normal (voz principal)
+C: línea de coro
+P: ¡pregón!
+V2: segunda voz
+M: PUENTE MUSICAL
+## Nombre de la parte (en los mix)
+Amo su inocencia {C:(17 años)}
+```
+
+## Compilar
+Al hacer `push` a `main`, GitHub Actions compila el APK (pestaña **Actions** → la ejecución → **TopLatino-apk**).
+
+## Volver a extraer el cancionero
+Si actualizas el PDF:
+```
+pip install pymupdf
+python herramientas/extraer.py CANCIONERO.pdf app/src/main/assets/canciones.js
+```
