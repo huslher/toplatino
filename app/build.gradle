@@ -10,15 +10,26 @@ android {
         applicationId 'com.hugolima.toplatino'
         minSdk 26          // Android 8.0 o superior
         targetSdk 34
-        versionCode 4
-        versionName '1.3'
+        versionCode 5
+        versionName '1.3.1'
+    }
+
+    // Llave fija: todas las versiones se firman igual y se instalan encima de la anterior.
+    // La llave y su clave vienen de los secretos de GitHub (TOPLATINO_KEYSTORE y TOPLATINO_KEY_PASSWORD).
+    def llave = file('toplatino.keystore')
+    signingConfigs {
+        toplatino {
+            storeFile llave
+            storePassword System.getenv('TOPLATINO_KEY_PASSWORD')
+            keyAlias 'toplatino'
+            keyPassword System.getenv('TOPLATINO_KEY_PASSWORD')
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Firmado con la llave de depuración para que el APK se pueda instalar directamente.
-            signingConfig signingConfigs.debug
+            signingConfig llave.exists() ? signingConfigs.toplatino : signingConfigs.debug
         }
     }
 

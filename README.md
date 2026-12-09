@@ -39,3 +39,12 @@ python herramientas/actualizar_cancionero.py CANCIONERO.docx
 Conserva los identificadores de las canciones. Al instalar la nueva versión, la app corrige las letras
 que no editaste a mano y conserva la calibración de las líneas que siguen igual (también las que se
 unieron o se corrigieron). Las canciones que editaste en la tablet no se tocan.
+
+## Firma (para que las actualizaciones se instalen encima)
+El APK se firma siempre con la misma llave, guardada como secreto en GitHub
+(Settings → Secrets and variables → Actions):
+- `TOPLATINO_KEYSTORE`: el archivo `toplatino.keystore` en base64
+- `TOPLATINO_KEY_PASSWORD`: la clave de la llave
+
+Guarda una copia de `toplatino.keystore` y su clave en un lugar seguro: si se pierde, la siguiente
+versión ya no se podrá instalar encima (habría que desinstalar y perder los datos de la tablet).
