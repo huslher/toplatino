@@ -1,12 +1,20 @@
 package com.hugolima.toplatino;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -23,6 +31,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * TopLatino: contenedor nativo del cancionero.
@@ -40,6 +49,7 @@ public class MainActivity extends Activity {
     private String pendingAudioId = null;
     private String pendingExport = null;
     private boolean immersive = false;
+    private volatile MediaController controller = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -84,6 +94,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        web.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
     }
 
     @Override
@@ -289,6 +300,99 @@ public class MainActivity extends Activity {
                     message("No se pudo abrir el selector de archivos");
                 }
             });
+        }
+
+        // ---------- seguir a Spotify u otro reproductor ----------
+        @JavascriptInterface
+        public boolean hasMediaAccess() {
+            String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return flat != null && flat.contains(getPackageName() + "/");
+        }
+
+        @JavascriptInterface
+        public void openMediaAccessSettings() {
+            runOnUiThread(() -> {
+                ComponentName cn = new ComponentName(MainActivity.this, MediaListener.class);
+                Intent i;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
+                    i.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, cn.flattenToString());
+                } else {
+                    i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                }
+                try {
+                    startActivity(i);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                    } catch (Exception e2) {
+                        message("Abre Ajustes → Notificaciones → Acceso a notificaciones y activa TopLatino");
+                    }
+                }
+            });
+        }
+
+        /** Devuelve en JSON la canción que suena y su posición actual. */
+        @JavascriptInterface
+        public String getNowPlaying() {
+            try {
+                MediaSessionManager msm = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+                List<MediaController> list = msm.getActiveSessions(new ComponentName(MainActivity.this, MediaListener.class));
+                MediaController pick = null;
+                for (MediaController c : list) {
+                    PlaybackState st = c.getPlaybackState();
+                    if (st != null && st.getState() == PlaybackState.STATE_PLAYING) { pick = c; break; }
+                }
+                if (pick == null) {
+                    // preferir Spotify si está abierto aunque esté en pausa
+                    for (MediaController c : list) if ("com.spotify.music".equals(c.getPackageName())) { pick = c; break; }
+                }
+                if (pick == null && !list.isEmpty()) pick = list.get(0);
+                controller = pick;
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                if (pick == null) { o.put("none", true); return o.toString(); }
+                MediaMetadata md = pick.getMetadata();
+                PlaybackState st = pick.getPlaybackState();
+                String pkg = pick.getPackageName();
+                o.put("app", "com.spotify.music".equals(pkg) ? "Spotify"
+                        : "com.google.android.apps.youtube.music".equals(pkg) ? "YouTube Music" : pkg);
+                o.put("title", md != null && md.getString(MediaMetadata.METADATA_KEY_TITLE) != null ? md.getString(MediaMetadata.METADATA_KEY_TITLE) : "");
+                o.put("artist", md != null && md.getString(MediaMetadata.METADATA_KEY_ARTIST) != null ? md.getString(MediaMetadata.METADATA_KEY_ARTIST) : "");
+                o.put("duration", md != null ? md.getLong(MediaMetadata.METADATA_KEY_DURATION) : 0);
+                boolean playing = st != null && st.getState() == PlaybackState.STATE_PLAYING;
+                long pos = st != null ? st.getPosition() : 0;
+                float speed = st != null && st.getPlaybackSpeed() > 0 ? st.getPlaybackSpeed() : 1f;
+                if (playing && st.getLastPositionUpdateTime() > 0) {
+                    pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime()) * speed);
+                }
+                o.put("pos", Math.max(0, pos));
+                o.put("playing", playing);
+                o.put("speed", (double) speed);
+                return o.toString();
+            } catch (SecurityException e) {
+                return "{\"ok\":false,\"error\":\"permiso\"}";
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+        }
+
+        @JavascriptInterface
+        public void mediaPlay() {
+            MediaController c = controller;
+            if (c != null) c.getTransportControls().play();
+        }
+
+        @JavascriptInterface
+        public void mediaPause() {
+            MediaController c = controller;
+            if (c != null) c.getTransportControls().pause();
+        }
+
+        @JavascriptInterface
+        public void mediaSeek(long ms) {
+            MediaController c = controller;
+            if (c != null) c.getTransportControls().seekTo(Math.max(0, ms));
         }
 
         @JavascriptInterface

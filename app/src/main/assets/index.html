@@ -84,6 +84,12 @@ body.notags .tag{display:none}
 #seek input{padding:0;accent-color:var(--gold)}
 #seek .tm{font-variant-numeric:tabular-nums;color:var(--dim);font-size:13px;min-width:44px;text-align:center}
 #modeTag{font-size:12px;color:var(--dim)}
+#nowBar{display:none;align-items:center;gap:10px;margin:8px 12px 0;padding:10px 14px;border-radius:12px;background:#122a1c;border:1px solid #1f5a37;color:#b9f5cf;font-size:15px}
+#nowBar.on{display:flex}
+#nowBar .np{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nowBar .go{background:#1db954;color:#071;border:none;color:#04210f;font-weight:700;padding:7px 12px;border-radius:10px}
+#btnFollow.pri{background:#1db954;border-color:#1db954;color:#04210f}
+#btnPlayer.pri{background:#1db954;border-color:#1db954;color:#04210f;font-weight:700}
 #endPanel{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:none;gap:10px}
 #endPanel button{font-size:20px;padding:14px 22px}
 
@@ -134,12 +140,14 @@ label.sw input[type=checkbox]{width:24px;height:24px}
 <section id="home" class="screen on">
   <div class="bar">
     <h1 class="logo">TOP <b>LATINO</b></h1>
+    <button id="btnFollow" onclick="toggleFollow()" title="Seguir lo que suena en Spotify">📱 Seguir Spotify</button>
     <button class="ghost" onclick="openSettings()" title="Ajustes">⚙️</button>
   </div>
   <div class="tabs">
     <div class="tab on" id="tabSongs" onclick="setTab('songs')">🎤 Canciones</div>
     <div class="tab" id="tabSets" onclick="setTab('sets')">📋 Repertorios</div>
   </div>
+  <div id="nowBar" onclick="nowBarTap()"></div>
   <div id="paneSongs" style="display:flex;flex-direction:column;flex:1;min-height:0;background:var(--panel2)">
     <div class="pad" style="padding-bottom:6px"><input id="q" placeholder="🔍 Buscar canción o letra…" oninput="renderSongs()"></div>
     <div class="row wrap" id="singerChips" style="padding:0 12px 8px"></div>
@@ -194,6 +202,7 @@ label.sw input[type=checkbox]{width:24px;height:24px}
       <button onclick="nudgeFont(-2)">A−</button><button onclick="nudgeFont(2)">A+</button>
     </div>
     <button id="btnAudio" onclick="toggleAudioMode()">🎧 Ensayo</button>
+    <button id="btnPlayer" onclick="togglePlayerMode()">📱 Spotify</button>
     <span id="modeTag" class="grow"></span>
     <button onclick="askCalib(0)">⏱ Calibrar</button>
     <div id="seek"><span class="tm" id="seekCur">0:00</span><input type="range" id="seekBar" min="0" max="1000" value="0"><span class="tm" id="seekDur">0:00</span></div>
@@ -355,6 +364,7 @@ function goBack(){
   return true;
 }
 window.handleBack = ()=> goBack();
+window.onAppResume = ()=>{ if (PLAYER.wantAccess && NATIVE && Android.hasMediaAccess()){ PLAYER.wantAccess=false; toast('✔ Permiso concedido'); if (PLAYER.afterAccess){ const f=PLAYER.afterAccess; PLAYER.afterAccess=null; f(); } } };
 window.onAppPause = ()=>{ if (V.playing && !V.calib) pause(); saveDB(true); };
 
 /* ---------------- utilidades UI ---------------- */
@@ -462,12 +472,15 @@ function openViewer(id, ctx, returning){
   const inSet = V.ctx && V.ctx.set;
   $('btnPrev').style.display = $('btnNext').style.display = inSet ? '' : 'none';
   if (inSet){ const l=DB.setlists.find(x=>x.id===V.ctx.set); $('btnPrev').disabled = V.ctx.idx<=0; $('btnNext').disabled = !l || V.ctx.idx>=l.songIds.length-1; }
-  V.audioMode = V.audioMode && !!s.audio;
+  if (!returning && !V.fromPlayer) V.playerMode=false;
+  V.fromPlayer=false;
+  V.audioMode = !V.playerMode && V.audioMode && !!s.audio;
   renderLyrics();
   setupAudio();
   updateControls();
   $('lyrics').scrollTop = 0; V.scrollY = 0;
-  if (hasTimes(s)) seekTo(0, true);
+  if (V.playerMode){ startFollowLoop(); }
+  else if (hasTimes(s)) seekTo(0, true);
 }
 function renderLyrics(){
   const s=V.song;
@@ -488,7 +501,9 @@ function setupAudio(){
   $('btnAudio').classList.toggle('pri', V.audioMode);
   if (s.audio && V.audioMode){ if (audio.dataset.src!==s.audio.url){ audio.src=s.audio.url; audio.dataset.src=s.audio.url; } }
   else { audio.pause(); }
-  $('seek').style.display = V.audioMode ? 'flex' : 'none';
+  $('btnPlayer').style.display = NATIVE ? '' : 'none';
+  $('btnPlayer').classList.toggle('pri', !!V.playerMode);
+  $('seek').style.display = (V.audioMode || V.playerMode) ? 'flex' : 'none';
 }
 function toggleAudioMode(){
   if (!V.song.audio) return;
@@ -497,30 +512,39 @@ function toggleAudioMode(){
 }
 audio.addEventListener('loadedmetadata', ()=>{ $('seekDur').textContent=fmtS(audio.duration); });
 audio.addEventListener('ended', ()=>{ if (V.audioMode && !V.calib){ V.playing=false; updateControls(); showEnd(); } });
-$('seekBar').addEventListener('input', e=>{ if(!audio.duration) return; const ms = e.target.value/1000*audio.duration*1000; audio.currentTime = ms/1000; V.t=ms; applyTime(ms, true); });
+$('seekBar').addEventListener('input', e=>{
+  if (V.playerMode){ const d=PLAYER.info&&PLAYER.info.duration; if(d>0) seekTo(e.target.value/1000*d, true); return; }
+  if(!audio.duration) return; const ms = e.target.value/1000*audio.duration*1000; audio.currentTime = ms/1000; V.t=ms; applyTime(ms, true); });
 
 function updateControls(){
   const s=V.song, timed=hasTimes(s);
   V.timedMode = timed;
   $('viewer').classList.toggle('timed', timed);
-  $('btnPlay').textContent = V.playing ? '❚❚' : '▶';
+  $('btnPlay').textContent = (V.playerMode ? playerPlaying() : V.playing) ? '❚❚' : '▶';
+  $('ctlTempo').style.display = V.playerMode ? 'none' : '';
   $('viewer').classList.toggle('playing', V.playing && !V.calib);
   if (timed || V.audioMode){ $('tempoLbl').textContent='Tempo'; $('tempoVal').textContent = Math.round((V.audioMode? audio.playbackRate : (s.rate||1))*100)+'%'; }
   else { $('tempoLbl').textContent='Velocidad'; $('tempoVal').textContent = (s.speed||0.5).toFixed(2); }
+  if (V.playerMode){ $('modeTag').textContent = '📱 Sigue a '+((PLAYER.info&&PLAYER.info.app)||'Spotify')+(timed?' · por tiempos':' · sin calibrar (velocidad fija)'); return; }
   $('modeTag').textContent = timed ? (V.audioMode?'🎧 Ensayo · sigue la grabación':'⏱ Por tiempos calibrados · toca una línea para sincronizar') : (V.audioMode? '🎧 Ensayo · sin calibrar (velocidad fija)':'Velocidad fija · intro '+(s.intro||0)+' s');
 }
 
 /* reloj: t en ms de la canción */
 function nowT(){
+  if (V.playerMode) return playerPos();
   if (V.audioMode && V.song.audio) return audio.currentTime*1000;
   if (!V.playing) return V.t;
   return V.base + (performance.now()-V.startPerf) * (V.timedMode ? (V.song.rate||1) : 1);
 }
-function togglePlay(){ V.playing ? pause() : play(); }
+function togglePlay(){
+  if (V.playerMode){ if (playerPlaying()) playerCmd('pause'); else { if (V.ended){ V.ended=false; $('endPanel').style.display='none'; } playerCmd('play'); } return; }
+  V.playing ? pause() : play();
+}
 function play(){
   if (V.ended){ restart(); }
   V.playing=true; V.ended=false; $('endPanel').style.display='none';
-  if (V.audioMode && V.song.audio){ audio.currentTime = V.t/1000; audio.play().catch(e=>toast('No se pudo reproducir el audio: '+e.message)); }
+  // solo mover el audio si de verdad está en otra posición (en MP3 de tasa variable, mover el audio es impreciso)
+  if (V.audioMode && V.song.audio){ if (Math.abs(audio.currentTime*1000 - V.t) > 400) audio.currentTime = V.t/1000; audio.play().catch(e=>toast('No se pudo reproducir el audio: '+e.message)); }
   V.base=V.t; V.startPerf=performance.now(); V.lastFrame=performance.now();
   if (!V.timedMode) V.fixedStart = V.scrollY<=2 ? performance.now() + (V.song.intro||0)*1000 : performance.now();
   updateControls(); loop();
@@ -532,13 +556,16 @@ function pause(){
 }
 function stopPlayback(){ pause(); audio.pause(); cancelAnimationFrame(V.raf); $('countdown').style.display='none'; $('endPanel').style.display='none'; $('vMsg').style.display='none'; }
 function restart(){
+  if (V.playerMode){ $('endPanel').style.display='none'; V.ended=false; $('lyrics').scrollTop=0; V.scrollY=0; seekTo(0,true); return; }
   const was = V.playing; pause(); V.t=0; V.ended=false; $('endPanel').style.display='none';
   if (V.audioMode) audio.currentTime=0;
   $('lyrics').scrollTop=0; V.scrollY=0;
   if (V.timedMode) applyTime(0, true);
   if (was) play();
 }
-function seekTo(ms, instant){ V.t=Math.max(0,ms); if (V.audioMode) audio.currentTime=V.t/1000; V.base=V.t; V.startPerf=performance.now(); applyTime(V.t, instant); }
+function seekTo(ms, instant){
+  if (V.playerMode){ ms=Math.max(0,ms); playerCmd('seek', ms); if (PLAYER.info){ PLAYER.info.pos=ms; PLAYER.at=performance.now(); } V.t=ms; if (V.timedMode) applyTime(ms, instant); else if (ms===0){ $('lyrics').scrollTop=0; V.scrollY=0; } return; }
+  V.t=Math.max(0,ms); if (V.audioMode) audio.currentTime=V.t/1000; V.base=V.t; V.startPerf=performance.now(); applyTime(V.t, instant); }
 
 function loop(){
   cancelAnimationFrame(V.raf);
@@ -599,7 +626,8 @@ function applyTime(t, instant){
     // antes de la primera línea: intro
     y = lineY(pts[0][0]) - H;
     const left = pts[0][1]-t;
-    if (V.playing && left<=5000) showCountdown('Entra en '+Math.ceil(left/1000)); else if (V.playing) showCountdown('Intro '+fmtS(left/1000)); else $('countdown').style.display='none';
+    const isPl = V.playerMode ? playerPlaying() : V.playing;
+    if (isPl && left<=5000) showCountdown('Entra en '+Math.ceil(left/1000)); else if (isPl) showCountdown('Intro '+fmtS(left/1000)); else $('countdown').style.display='none';
   } else {
     $('countdown').style.display='none';
     const [i0,t0]=pts[k], nxt=pts[k+1];
@@ -650,6 +678,7 @@ $('lyrics').addEventListener('scroll', ()=>{ if (!V.playing) V.scrollY = $('lyri
 
 function nudgeTempo(d){
   const s=V.song;
+  if (V.playerMode){ toast('Con Spotify la velocidad la marca la grabación'); return; }
   if (V.audioMode){ const r=Math.round(Math.max(.5,Math.min(1.5,(audio.playbackRate||1)+d*.05))*100)/100; audio.playbackRate=r; updateControls(); return; }
   if (V.timedMode){
     const t=nowT(); s.rate = Math.round(Math.max(.5, Math.min(1.5, (s.rate||1)+d*.02))*100)/100;
@@ -710,9 +739,11 @@ function unlinkAudio(){ const s=V.song; if (NATIVE) try{ Android.deleteAudio(s.i
    ========================================================= */
 function askCalib(fromIdx){
   pause();
-  if (!V.song.audio){ startCalib(fromIdx); return; }
-  dlg('¿Cómo quieres calibrar?', '<p>Puedes marcar los tiempos escuchando la grabación vinculada, o en vivo (con la orquesta o cantando sin audio).</p><p class="muted small">Los tiempos sirven mejor en el mismo modo en que se calibraron.</p>',
-    [{label:'Cancelar'},{label:'🎤 En vivo', fn:()=>{ if (V.audioMode) toggleAudioMode(); startCalib(fromIdx); }},{label:'🎧 Con la grabación', cls:'pri', fn:()=>{ if (!V.audioMode) toggleAudioMode(); startCalib(fromIdx); }}]);
+  if (!V.song.audio && !NATIVE){ startCalib(fromIdx); return; }
+  const btns=[{label:'Cancelar'},{label:'🎤 En vivo', fn:()=>{ setPlayerMode(false,true); if (V.audioMode) toggleAudioMode(); startCalib(fromIdx); }}];
+  if (V.song.audio) btns.push({label:'🎧 Con el MP3', fn:()=>{ setPlayerMode(false,true); if (!V.audioMode) toggleAudioMode(); startCalib(fromIdx); }});
+  if (NATIVE) btns.push({label:'📱 Con Spotify', cls:'pri', fn:()=>{ if (!ensureMediaAccess()) return; setPlayerMode(true,true); startCalib(fromIdx); }});
+  dlg('¿Cómo quieres calibrar?', '<p><b>En vivo:</b> con la orquesta o cantando sin audio.<br>'+(V.song.audio?'<b>Con el MP3:</b> con la grabación vinculada.<br>':'')+(NATIVE?'<b>Con Spotify:</b> pon la canción en Spotify; la app usa su tiempo exacto.':'')+'</p><p class="muted small">Los tiempos sirven mejor en el mismo modo en que se calibraron.</p>', btns);
 }
 function startCalib(fromIdx){
   stopPlayback();
@@ -728,10 +759,11 @@ function startCalib(fromIdx){
   $('viewer').classList.add('calib');
   $('viewer').classList.remove('timed');
   V.els.forEach(e=>e.classList.remove('now','past'));
-  const useAudio = V.audioMode && s.audio;
-  $('calInfo').textContent = useAudio ? '🎧 Calibrando con la grabación' : '🎤 Calibrando en vivo (reloj interno)';
-  $('btnMark').textContent = k===0 ? (useAudio?'▶ INICIAR GRABACIÓN':'▶ INICIAR (cuando arranca la canción)') : '▶ INICIAR';
+  const useAudio = (V.audioMode && s.audio) || V.playerMode;
+  $('calInfo').textContent = V.playerMode ? '📱 Calibrando con '+((PLAYER.info&&PLAYER.info.app)||'Spotify') : useAudio ? '🎧 Calibrando con la grabación' : '🎤 Calibrando en vivo (reloj interno)';
+  $('btnMark').textContent = k===0 ? (V.playerMode?'▶ INICIAR (Spotify empieza desde 0:00)':useAudio?'▶ INICIAR GRABACIÓN':'▶ INICIAR (cuando arranca la canción)') : '▶ INICIAR';
   $('btnCalPause').style.display = useAudio ? '' : 'none';
+  $('btnCalPause').textContent='⏸ Pausa';
   if (k>0){
     const prev = V.calib.times[marks[k-1]] || 0;
     V.calib.resumeAt = Math.max(0, prev - 3000);
@@ -740,13 +772,14 @@ function startCalib(fromIdx){
   calHighlight();
 }
 function lineText(i){ return V.parsed[i].segs.map(s=>s.text).join(''); }
-function calClockMs(){ const c=V.calib; if (V.audioMode && V.song.audio) return audio.currentTime*1000; return c.base + (performance.now()-c.startPerf); }
+function calClockMs(){ const c=V.calib; if (V.playerMode) return playerPos(); if (V.audioMode && V.song.audio) return audio.currentTime*1000; return c.base + (performance.now()-c.startPerf); }
 function calMark(){
   const c=V.calib; if(!c) return;
   if (!c.started){
     c.started=true;
     c.base = c.resumeAt || 0; c.startPerf = performance.now();
-    if (V.audioMode && V.song.audio){ audio.currentTime = c.base/1000; audio.play().catch(e=>toast(e.message)); }
+    if (V.playerMode){ playerCmd('seek', c.base); playerCmd('play'); }
+    else if (V.audioMode && V.song.audio){ audio.currentTime = c.base/1000; audio.play().catch(e=>toast(e.message)); }
     else if (c.k>0){ c.waitFirst = true; }
     V.playing=true; V.lastFrame=performance.now(); loop();
     $('btnMark').textContent = 'MARCAR ⤵';
@@ -766,7 +799,9 @@ function calMark(){
   if (c.k >= c.marks.length){ $('btnMark').textContent='✔ FIN (toca al terminar la música)'; }
 }
 function calUndo(){ const c=V.calib; if(!c || !c.history.length) return; const k=c.history.pop(); c.times[c.marks[k]]=null; c.k=k; $('btnMark').textContent='MARCAR ⤵'; calHighlight(); }
-function calPause(){ if (!V.calib) return; if (audio.paused){ audio.play(); $('btnCalPause').textContent='⏸ Pausa'; } else { audio.pause(); $('btnCalPause').textContent='▶ Seguir'; } }
+function calPause(){ if (!V.calib) return;
+  if (V.playerMode){ if (playerPlaying()){ playerCmd('pause'); $('btnCalPause').textContent='▶ Seguir'; } else { playerCmd('play'); $('btnCalPause').textContent='⏸ Pausa'; } return; }
+  if (audio.paused){ audio.play(); $('btnCalPause').textContent='⏸ Pausa'; } else { audio.pause(); $('btnCalPause').textContent='▶ Seguir'; } }
 function calHighlight(){
   const c=V.calib; V.els.forEach(e=>e.classList.remove('target'));
   if (c.k < c.marks.length){
@@ -938,8 +973,142 @@ window.onImportData = txt=>{
 };
 window.onNativeMessage = msg => toast(msg, 3000);
 
+/* =========================================================
+   SEGUIR SPOTIFY (u otro reproductor del teléfono)
+   ========================================================= */
+const PLAYER = {follow:false, info:null, at:0, lastKey:'', match:null, timer:null, wantAccess:false, afterAccess:null, followRaf:0};
+function playerPlaying(){ return !!(PLAYER.info && PLAYER.info.playing); }
+function playerPos(){ const i=PLAYER.info; if(!i) return 0; return Math.max(0, i.pos + (i.playing ? (performance.now()-PLAYER.at)*(i.speed||1) : 0)); }
+function playerCmd(cmd, arg){
+  if (!NATIVE) return;
+  try{
+    if (cmd==='play') Android.mediaPlay(); else if (cmd==='pause') Android.mediaPause(); else if (cmd==='seek') Android.mediaSeek(Math.round(arg));
+  }catch(e){ toast('No se pudo controlar el reproductor'); }
+  setTimeout(pollPlayer, 150);
+}
+function cleanTitle(t){
+  return norm(t||'').replace(/\(.*?\)|\[.*?\]/g,' ').split(/ - | – /)[0].replace(/\b(feat|ft)\b.*$/,'').replace(/[^a-z0-9]+/g,' ').trim();
+}
+function matchSong(title){
+  const k=cleanTitle(title); if (!k) return null;
+  let s = DB.songs.find(x=>(x.aliases||[]).includes(k)); if (s) return s;
+  s = DB.songs.find(x=>cleanTitle(x.title)===k); if (s) return s;
+  if (k.length<4) return null;
+  const c = DB.songs.filter(x=>{ const t=cleanTitle(x.title); return t.length>=4 && (t.includes(k) || k.includes(t)); });
+  c.sort((a,b)=>Math.abs(cleanTitle(a.title).length-k.length)-Math.abs(cleanTitle(b.title).length-k.length));
+  return c[0]||null;
+}
+function ensureMediaAccess(after){
+  if (!NATIVE){ toast('Esta función es para la tablet'); return false; }
+  if (Android.hasMediaAccess()) return true;
+  PLAYER.afterAccess = after||null;
+  dlg('Permiso para ver lo que suena', `<p>Para seguir a Spotify, Android pide activar el <b>acceso a notificaciones</b> de TopLatino. Así la app puede leer qué canción suena y en qué segundo va (no lee tus mensajes ni otras notificaciones).</p>
+    <p class="muted small">Si Android dice que es un <b>“ajuste restringido”</b>: ve a Ajustes → Aplicaciones → TopLatino → menú ⋮ (arriba a la derecha) → <b>Permitir ajustes restringidos</b>, y vuelve a intentarlo.</p>`,
+    [{label:'Cancelar'},{label:'Dar permiso', cls:'pri', fn:()=>{ PLAYER.wantAccess=true; Android.openMediaAccessSettings(); }}]);
+  return false;
+}
+function ensurePolling(){
+  const need = PLAYER.follow || V.playerMode;
+  if (need && !PLAYER.timer){ pollPlayer(); PLAYER.timer=setInterval(pollPlayer, 300); }
+  if (!need && PLAYER.timer){ clearInterval(PLAYER.timer); PLAYER.timer=null; }
+}
+function pollPlayer(){
+  if (!NATIVE) return;
+  let r; try{ r=JSON.parse(Android.getNowPlaying()); }catch(e){ return; }
+  if (!r || !r.ok){
+    if (r && r.error==='permiso'){ PLAYER.follow=false; DB.settings.follow=false; setPlayerMode(false,true); ensurePolling(); renderFollowBtn(); toast('TopLatino perdió el permiso para ver lo que suena'); }
+    return;
+  }
+  const wasPlaying = playerPlaying();
+  PLAYER.info = r.none ? null : r; PLAYER.at = performance.now();
+  if (!r.none) handleNowPlaying();
+  renderNowBar();
+  if (stack[stack.length-1]==='viewer' && V.playerMode && wasPlaying!==playerPlaying()) updateControls();
+}
+function handleNowPlaying(){
+  const i=PLAYER.info, key=cleanTitle(i.title)+'|'+norm(i.artist||'');
+  if (key===PLAYER.lastKey) return;
+  PLAYER.lastKey=key; PLAYER.match=matchSong(i.title);
+  if (!PLAYER.follow) return;
+  const top=stack[stack.length-1];
+  if (V.calib || top==='editor' || top==='timesScreen' || $('dlg').classList.contains('on')) return;
+  if (PLAYER.match) openFromPlayer(PLAYER.match);
+  else toast('🎵 “'+i.title+'” no está en el cancionero. Toca la barra verde para elegirla.', 3500);
+}
+function openFromPlayer(s){
+  V.playerMode=true; V.fromPlayer=true;
+  if (stack[stack.length-1]==='viewer'){ if (!V.song || V.song.id!==s.id) openViewer(s.id, null, true); else { V.fromPlayer=false; setupAudio(); updateControls(); startFollowLoop(); } }
+  else openViewer(s.id);
+  ensurePolling();
+}
+function renderNowBar(){
+  const b=$('nowBar'), i=PLAYER.info;
+  if (!PLAYER.follow || !i){ b.classList.toggle('on', PLAYER.follow); if (PLAYER.follow) b.innerHTML='<span class="np">📱 Esperando que suene algo en Spotify…</span>'; return; }
+  b.classList.add('on');
+  b.innerHTML = `<span class="np">${i.playing?'▶':'❚❚'} <b>${esc(i.title||'')}</b> ${i.artist?'· '+esc(i.artist):''}</span>` +
+    (PLAYER.match ? `<span class="go">Abrir ${esc(PLAYER.match.title)}</span>` : `<span class="go">¿Cuál es? Elegir</span>`);
+}
+function nowBarTap(){
+  if (!PLAYER.info) return;
+  if (PLAYER.match) openFromPlayer(PLAYER.match); else pickForPlayer();
+}
+function pickForPlayer(){
+  const i=PLAYER.info; if(!i) return;
+  const sorted=[...DB.songs].sort((a,b)=>a.title.localeCompare(b.title,'es'));
+  dlg('¿Qué canción es “'+i.title+'”?', `<input id="pickQ" placeholder="🔍 Buscar" oninput="filterPick()"><div id="pickList">`+
+    sorted.map(s=>`<div class="pick" data-n="${esc(norm(s.title+' '+(s.singer||'')))}" onclick="linkPlayerTitle('${s.id}')"><span class="grow">${esc(s.title)} <span class="muted small">${esc(s.singer||'')}</span></span></div>`).join('')+'</div><p class="muted small">La app lo recordará para la próxima vez.</p>');
+}
+function linkPlayerTitle(id){
+  const s=songById(id), k=cleanTitle(PLAYER.info.title);
+  s.aliases = (s.aliases||[]).filter(a=>a!==k); s.aliases.push(k);
+  DB.songs.forEach(x=>{ if (x!==s && x.aliases) x.aliases=x.aliases.filter(a=>a!==k); });
+  saveDB(); closeDlg(); PLAYER.match=s; renderNowBar(); openFromPlayer(s);
+}
+function renderFollowBtn(){ $('btnFollow').classList.toggle('pri', PLAYER.follow); $('btnFollow').textContent = PLAYER.follow ? '📱 Siguiendo Spotify' : '📱 Seguir Spotify'; renderNowBar(); }
+function toggleFollow(){
+  if (!PLAYER.follow && !ensureMediaAccess(()=>toggleFollow())) return;
+  PLAYER.follow=!PLAYER.follow; DB.settings.follow=PLAYER.follow; saveDB();
+  PLAYER.lastKey='';
+  if (PLAYER.follow) toast('📱 Pon una canción en Spotify y TopLatino la abrirá sola', 3000);
+  ensurePolling(); renderFollowBtn();
+}
+function setPlayerMode(on, quiet){
+  if (on && !V.playerMode){ stopPlayback(); V.audioMode=false; audio.pause(); }
+  if (!on && V.playerMode){ cancelAnimationFrame(PLAYER.followRaf); V.t=0; }
+  V.playerMode=on;
+  ensurePolling();
+  if (stack[stack.length-1]==='viewer' && V.song){ setupAudio(); updateControls(); if (on) startFollowLoop(); }
+  if (!quiet) toast(on ? '📱 La letra sigue a Spotify. Controla con ▶ aquí o en Spotify.' : '🎤 Modo en vivo: la letra sigue el reloj');
+}
+function togglePlayerMode(){
+  if (!V.playerMode && !ensureMediaAccess(()=>setPlayerMode(true))) return;
+  setPlayerMode(!V.playerMode);
+}
+// bucle que mueve la letra según la posición del reproductor
+function startFollowLoop(){
+  cancelAnimationFrame(PLAYER.followRaf);
+  let last=performance.now();
+  const step=()=>{
+    if (!V.playerMode || stack[stack.length-1]!=='viewer'){ return; }
+    const now=performance.now(), dt=Math.min(100, now-last); last=now;
+    if (!V.calib && V.song){
+      const t=playerPos(), playing=playerPlaying();
+      $('viewer').classList.toggle('playing', playing);
+      if (V.timedMode){ V.t=t; V.playing=false; applyTime(t, false); }
+      else if (playing){ V.scrollY += (V.song.speed||0.5)*(V.song.font||DB.settings.font)*dt/1000; $('lyrics').scrollTop=V.scrollY; markNearReadPos(); }
+      const d=PLAYER.info&&PLAYER.info.duration;
+      if (d>0){ $('seekBar').value = t/d*1000; $('seekCur').textContent=fmtS(t/1000); $('seekDur').textContent=fmtS(d/1000); }
+      if (!playing) $('countdown').style.display='none';
+    }
+    PLAYER.followRaf=requestAnimationFrame(step);
+  };
+  PLAYER.followRaf=requestAnimationFrame(step);
+}
+
 /* ---------------- inicio ---------------- */
 loadDB();
+if (NATIVE && DB.settings.follow){ try{ if (Android.hasMediaAccess()){ PLAYER.follow=true; ensurePolling(); } else DB.settings.follow=false; }catch(e){} }
+renderFollowBtn();
 renderHome();
 </script>
 </body>
