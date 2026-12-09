@@ -292,10 +292,15 @@ function loadDB(){
   DB.settings = Object.assign(defaultSettings(), DB.settings||{});
   DB.seeded = DB.seeded || [];
   DB.setlists = DB.setlists || [];
+  loadSeedsInto();
+  saveDB(true);
+}
+function loadSeedsInto(){
   // agregar canciones del cancionero original que aún no estén
   const seeded = new Set(DB.seeded);
   (window.SEED_SONGS||[]).forEach(s=>{
     if (seeded.has(s.id)) return;
+    if (DB.songs.some(x=>x.id===s.id)){ DB.seeded.push(s.id); return; }
     DB.songs.push({id:s.id, seedId:s.id, title:s.title, singer:s.singer, text:s.text, times:null, end:null, speed:0.5, intro:4, rate:1, audio:null, updated:Date.now()});
     DB.seeded.push(s.id);
   });
@@ -820,7 +825,7 @@ function calFinish(){
   if (n<2){ toast('Marca al menos 2 líneas'); return; }
   if (c.started) s.end = Math.round(calClockMs());
   // si quedaron líneas sin marcar al final, se conservan sin tiempo
-  s.times = c.times; s.rate = s.rate||1; s.updated=Date.now();
+  s.times = c.times; s.rate = s.rate||1; s.updated=Date.now(); s.calibrated=Date.now();
   V.calib=null; V.playing=false; audio.pause(); cancelAnimationFrame(V.raf);
   $('viewer').classList.remove('calib');
   saveDB(true); renderLyrics(); updateControls(); V.lastCur=-1; seekTo(0,true);
@@ -851,7 +856,7 @@ function renderTimes(){
 }
 function tmNudge(i,d){ if (TM.times[i]==null) return; TM.times[i]=Math.max(0,TM.times[i]+d); TM.dirty=true; renderTimes(); }
 function shiftAll(d){ TM.times=TM.times.map(t=>t==null?null:Math.max(0,t+d)); if (TM.song.end) TM.song._endShift=(TM.song._endShift||0)+d; TM.dirty=true; renderTimes(); toast('Todo movido '+(d>0?'+':'')+(d/1000)+' s',900); }
-function commitTimes(){ TM.song.times=TM.times.slice(); if (TM.song._endShift && TM.song.end){ TM.song.end=Math.max(0,TM.song.end+TM.song._endShift); } delete TM.song._endShift; TM.dirty=false; saveDB(true); }
+function commitTimes(){ TM.song.times=TM.times.slice(); TM.song.calibrated=Date.now(); if (TM.song._endShift && TM.song.end){ TM.song.end=Math.max(0,TM.song.end+TM.song._endShift); } delete TM.song._endShift; TM.dirty=false; saveDB(true); }
 function saveTimes(){ commitTimes(); toast('Tiempos guardados'); goBack(); }
 function clearTimes(){ confirmDlg('Borrar tiempos', 'La canción volverá al modo de velocidad fija. ¿Continuar?', 'Borrar', ()=>{ TM.song.times=null; TM.song.end=null; TM.dirty=false; saveDB(true); goBack(); }); }
 function tmTry(i){ if (TM.dirty) commitTimes(); stack.pop(); openViewer(TM.song.id, V.ctx, true); seekTo(Math.max(0,(TM.song.times[i]||0)-2500), true); play(); }
@@ -955,22 +960,74 @@ function openSettings(){
     <p class="muted small">TopLatino · ${DB.songs.length} canciones · ${DB.songs.filter(hasTimes).length} calibradas</p>`);
 }
 function setFont(d){ DB.settings.font=Math.max(16,Math.min(90,DB.settings.font+d)); $('stFont').textContent=DB.settings.font; saveDB(); }
+const NO_SINGER='(Sin cantante)';
+const singerOf = x => x.singer || NO_SINGER;
+function singerChecks(songs, idPrefix){
+  const g={}; songs.forEach(x=>{ const k=singerOf(x); g[k]=g[k]||{n:0,cal:0}; g[k].n++; if (hasTimes(x)) g[k].cal++; });
+  return Object.keys(g).sort().map(k=>`<label class="pick"><input type="checkbox" class="${idPrefix}" value="${esc(k)}" checked><span class="grow">${esc(k)} <span class="muted small">${g[k].n} canciones · ${g[k].cal} calibradas</span></span></label>`).join('');
+}
+const checkedVals = cls => [...document.querySelectorAll('.'+cls+':checked')].map(c=>c.value);
 function exportBackup(){
-  const data = JSON.stringify({app:'TopLatino', date:new Date().toISOString(), db:DB});
-  const name = 'TopLatino-respaldo-'+new Date().toISOString().slice(0,10)+'.json';
-  if (NATIVE) Android.exportData(data, name);
-  else { const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'})); a.download=name; a.click(); }
+  dlg('Guardar respaldo', `<p>¿Qué canciones incluir? Puedes guardar solo las tuyas para pasárselas a otro cantante.</p>${singerChecks(DB.songs,'expS')}
+    <label class="sw">Incluir repertorios <input type="checkbox" id="expSets" checked></label>`,
+    [{label:'Cancelar'},{label:'💾 Guardar', cls:'pri', fn:()=>{
+      const who=new Set(checkedVals('expS'));
+      if (!who.size){ toast('Elige al menos un cantante'); return; }
+      const songs=DB.songs.filter(x=>who.has(singerOf(x))).map(x=>Object.assign({}, x, {audio:null}));
+      const db={version:1, songs, setlists: $('expSets').checked ? DB.setlists : [], settings:{}, seeded:[]};
+      const all = who.size===new Set(DB.songs.map(singerOf)).size;
+      const tag = all ? 'completo' : [...who].join('-').replace(/[^A-Za-z0-9-]+/g,'');
+      const data = JSON.stringify({app:'TopLatino', date:new Date().toISOString(), singers:[...who], db});
+      const name = 'TopLatino-'+tag+'-'+new Date().toISOString().slice(0,10)+'.json';
+      if (NATIVE) Android.exportData(data, name);
+      else { const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'})); a.download=name; a.click(); }
+    }}]);
 }
 function importBackup(){ if (NATIVE) Android.importData(); else $('fileImport').click(); }
 $('fileImport').addEventListener('change', e=>{ const f=e.target.files[0]; if(!f) return; f.text().then(window.onImportData); e.target.value=''; });
 window.onImportData = txt=>{
   let o; try{ o=JSON.parse(txt); }catch(e){ toast('Ese archivo no es un respaldo válido'); return; }
   const db = o.db || o; if (!db || !Array.isArray(db.songs)){ toast('Ese archivo no es un respaldo de TopLatino'); return; }
-  confirmDlg('Restaurar respaldo', `Se reemplazarán las canciones, tiempos y repertorios actuales por los del respaldo (${db.songs.length} canciones). ¿Continuar?`, 'Restaurar', ()=>{
-    DB=db; DB.settings=Object.assign(defaultSettings(), DB.settings||{}); DB.setlists=DB.setlists||[]; DB.seeded=DB.seeded||[];
-    saveDB(true); stack.length=1; show('home'); renderHome(); toast('Respaldo restaurado');
-  });
+  const nSets=(db.setlists||[]).length;
+  dlg('Restaurar respaldo', `<p>El archivo trae ${db.songs.length} canciones${nSets?' y '+nSets+' repertorios':''}${o.date?' (guardado el '+new Date(o.date).toLocaleDateString('es')+')':''}.</p>
+    <p><b>Traer las canciones de:</b></p>${singerChecks(db.songs,'impS')}
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)">Si una canción está calibrada aquí y en el archivo
+      <select id="impConf" style="width:auto"><option value="file">Usar la del archivo</option><option value="mine">Conservar la mía</option><option value="new">La más reciente</option></select></div>
+    ${nSets?'<label class="sw">Agregar sus repertorios <input type="checkbox" id="impSets" checked></label>':''}
+    <p class="muted small">Tus otras canciones, calibraciones, grabaciones y repertorios no se tocan. Las canciones del archivo sin calibrar no borran tus tiempos.</p>`,
+    [{label:'Cancelar'},
+     {label:'Reemplazar todo', fn:()=>confirmDlg('Reemplazar todo', 'Se borrará todo lo de esta tablet y quedará solo lo del archivo. ¿Seguro?', 'Reemplazar', ()=>{
+        DB=db; DB.settings=Object.assign(defaultSettings(), DB.settings||{}); DB.setlists=DB.setlists||[]; DB.seeded=DB.seeded||[];
+        loadSeedsInto(); saveDB(true); stack.length=1; show('home'); renderHome(); toast('Respaldo restaurado'); })},
+     {label:'✔ Combinar', cls:'pri', fn:()=>{
+        const res = mergeBackup(db, new Set(checkedVals('impS')), $('impConf').value, nSets && $('impSets').checked);
+        stack.length=1; show('home'); renderHome();
+        dlg('Respaldo combinado', `<p>✚ ${res.added} canciones nuevas<br>⏱ ${res.updated} canciones actualizadas con sus tiempos<br>✋ ${res.kept} conservaste las tuyas<br>📋 ${res.sets} repertorios agregados</p>`);
+     }}]);
 };
+function mergeBackup(db, who, conflict, withSets){
+  const res={added:0, updated:0, kept:0, sets:0};
+  const FIELDS=['title','singer','text','times','end','rate','speed','intro','font','calibrated','updated'];
+  db.songs.forEach(f=>{
+    if (!who.has(singerOf(f))) return;
+    const mine = songById(f.id);
+    if (!mine){ DB.songs.push(Object.assign({}, f, {audio:null})); if (f.seedId && !DB.seeded.includes(f.seedId)) DB.seeded.push(f.seedId); res.added++; return; }
+    if (f.aliases) mine.aliases = [...new Set([...(mine.aliases||[]), ...f.aliases])];
+    if (!hasTimes(f)) return;                       // el archivo no trae tiempos: no borra los tuyos
+    let take = true;
+    if (hasTimes(mine)){
+      if (conflict==='mine') take=false;
+      else if (conflict==='new') take = (f.calibrated||f.updated||0) > (mine.calibrated||mine.updated||0);
+    }
+    if (take){ FIELDS.forEach(k=>{ if (k in f) mine[k]=f[k]; }); res.updated++; } else res.kept++;
+  });
+  if (withSets) (db.setlists||[]).forEach(l=>{
+    if (DB.setlists.some(x=>x.id===l.id)) return;
+    DB.setlists.push({id:l.id, name:l.name, songIds:(l.songIds||[]).filter(id=>songById(id))}); res.sets++;
+  });
+  saveDB(true);
+  return res;
+}
 window.onNativeMessage = msg => toast(msg, 3000);
 
 /* =========================================================

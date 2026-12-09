@@ -14,7 +14,7 @@ Cancionero de Top Latino para tablet Android, con desplazamiento automático de 
 - **Repertorios:** arma la lista de cada presentación y pasa de una canción a la siguiente.
 - **Modo ensayo:** vincula el MP3 de la grabación y la letra sigue el audio, como karaoke.
 - **Seguir Spotify:** la app reconoce la canción que suena en Spotify (u otro reproductor), la abre sola y la letra sigue la posición de Spotify. También se puede calibrar con Spotify. Necesita el permiso de *acceso a notificaciones*.
-- **Respaldo:** guarda y restaura todo (canciones, tiempos y repertorios) en un archivo.
+- **Respaldo entre cantantes:** cada cantante guarda solo sus canciones; al restaurar se combinan sin borrar tus calibraciones (eliges de qué cantantes traer y qué hacer si ambos calibraron la misma canción).
 
 ## Marcado de la letra
 ```
