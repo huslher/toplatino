@@ -295,7 +295,19 @@ function loadDB(){
   loadSeedsInto();
   saveDB(true);
 }
+function hashText(t){ let h=5381; for (let i=0;i<t.length;i++) h=(Math.imul(h,33) ^ t.charCodeAt(i))>>>0; return h.toString(16); }
 function loadSeedsInto(){
+  // letras corregidas en una versión nueva del cancionero: se actualizan si no las editaste,
+  // conservando la calibración de las líneas que siguen igual
+  let fixed=0;
+  (window.SEED_SONGS||[]).forEach(seed=>{
+    if (!seed.prev) return;
+    const mine = DB.songs.find(x=>x.id===seed.id); if (!mine || mine.text===seed.text) return;
+    if (!seed.prev.includes(hashText(mine.text))) return;   // la editaste tú: se respeta
+    if (mine.times){ mine.times = remapTimes(mine.text, seed.text, mine.times); if (mine.times && mine.times.filter(t=>t!=null).length<2) mine.times=null; }
+    mine.text=seed.text; mine.title=seed.title; if (seed.singer) mine.singer=seed.singer; mine.updated=Date.now(); fixed++;
+  });
+  if (fixed) setTimeout(()=>toast('📝 Se corrigieron las letras de '+fixed+' canciones (tus calibraciones se conservan)', 4000), 600);
   // agregar canciones del cancionero original que aún no estén
   const seeded = new Set(DB.seeded);
   (window.SEED_SONGS||[]).forEach(s=>{
@@ -907,23 +919,33 @@ function showMarkupHelp(){
    <p>Dentro de una línea: <code>Amo su inocencia {C:(17 años)}</code></p></div>`);
 }
 // conserva tiempos cuando cambia la letra (empareja líneas iguales)
+function plainLine(l){ return norm(l.replace(/^##\s*/,'').replace(/^(V2|C|P|M|V)\s*:\s?/i,'').replace(/\{(?:V2|C|P|M|V)\s*:([^}]*)\}/gi,'$1')).replace(/[^a-z0-9]+/g,' ').trim(); }
+// conserva tiempos cuando cambia la letra: empareja líneas iguales (aunque cambie si es coro, pregón, etc.)
 function remapTimes(oldText, newText, times){
   if (!times) return null;
-  const A=oldText.split('\n').map(x=>x.trim()), B=newText.split('\n').map(x=>x.trim());
+  const A=oldText.split('\n').map(plainLine), B=newText.split('\n').map(plainLine);
+  const Braw=newText.split('\n');
+  const timed = j => B[j] && !/^\s*##/.test(Braw[j]);
   const n=A.length, m=B.length;
   if (n*m > 4e6) return null;
   const L=Array.from({length:n+1},()=>new Uint16Array(m+1));
   for (let i=n-1;i>=0;i--) for (let j=m-1;j>=0;j--) L[i][j] = A[i]===B[j] ? L[i+1][j+1]+1 : Math.max(L[i+1][j], L[i][j+1]);
-  const out=new Array(m).fill(null); let i=0,j=0;
-  while(i<n&&j<m){ if(A[i]===B[j]){ out[j]=times[i]??null; i++; j++; } else if (L[i+1][j]>=L[i][j+1]) i++; else j++; }
-  // líneas modificadas en el mismo lugar heredan el tiempo: se emparejan por posición
-  // los huecos entre coincidencias que tienen la misma cantidad de líneas
-  const pairs=[]; i=0; j=0;
-  while(i<n&&j<m){ if(A[i]===B[j]){ pairs.push([i,j]); i++; j++; } else if (L[i+1][j]>=L[i][j+1]) i++; else j++; }
-  pairs.unshift([-1,-1]); pairs.push([n,m]);
+  const out=new Array(m).fill(null), pairs=[[-1,-1]]; let i=0,j=0;
+  while(i<n&&j<m){ if(A[i]===B[j]){ if (timed(j)) out[j]=times[i]??null; pairs.push([i,j]); i++; j++; } else if (L[i+1][j]>=L[i][j+1]) i++; else j++; }
+  pairs.push([n,m]);
+  // huecos entre coincidencias (líneas corregidas, unidas o partidas)
   for (let k=0;k<pairs.length-1;k++){
     const [a0,b0]=pairs[k], [a1,b1]=pairs[k+1];
-    if (a1-a0 === b1-b0) for (let d=1; d<a1-a0; d++) if (out[b0+d]==null && B[b0+d]) out[b0+d]=times[a0+d]??null;
+    if (a1-a0 === b1-b0){ for (let d=1; d<a1-a0; d++) if (timed(b0+d)) out[b0+d]=times[a0+d]??null; continue; }
+    // tamaños distintos: cada línea nueva toma el tiempo de la primera línea vieja que contiene o que la contiene
+    let next=a0+1;
+    for (let jj=b0+1; jj<b1; jj++){
+      if (!timed(jj)) continue;
+      for (let ii=next; ii<a1; ii++){
+        if (!A[ii]) continue;
+        if (B[jj].includes(A[ii]) || A[ii].includes(B[jj]) || B[jj].startsWith(A[ii].slice(0,20))){ out[jj]=times[ii]??null; next=ii+1; break; }
+      }
+    }
   }
   return out;
 }

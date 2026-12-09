@@ -30,9 +30,12 @@ Amo su inocencia {C:(17 años)}
 ## Compilar
 Al hacer `push` a `main`, GitHub Actions compila el APK (pestaña **Actions** → la ejecución → **TopLatino-apk**).
 
-## Volver a extraer el cancionero
-Si actualizas el PDF:
+## Actualizar el cancionero
+Si corriges las letras (en Word o PDF):
 ```
-pip install pymupdf
-python herramientas/extraer.py CANCIONERO.pdf app/src/main/assets/canciones.js
+pip install pymupdf python-docx
+python herramientas/actualizar_cancionero.py CANCIONERO.docx
 ```
+Conserva los identificadores de las canciones. Al instalar la nueva versión, la app corrige las letras
+que no editaste a mano y conserva la calibración de las líneas que siguen igual (también las que se
+unieron o se corrigieron). Las canciones que editaste en la tablet no se tocan.
